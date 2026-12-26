@@ -1,0 +1,59 @@
+{
+  "name": "@lexkurion/sessionindex",
+  "version": "0.1.0",
+  "description": "Local-first AI coding session search & memory engine with SQLite FTS5, automatic secret redaction, Markdown handoffs, and a zero-dependency localhost web UI.",
+  "type": "module",
+  "license": "MIT",
+  "author": "LexKurion <contact@lexkurion.co>",
+  "homepage": "https://lexkurion.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LexKurion/sessionindex.git"
+  },
+  "funding": {
+    "type": "github",
+    "url": "https://github.com/sponsors/lexkurion"
+  },
+  "bin": {
+    "sessionindex": "dist/bin/sessionindex.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/src/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/bin/sessionindex.js",
+    "prepack": "npm run build",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "start": "node bin/sessionindex.ts"
+  },
+  "keywords": [
+    "ai-agents",
+    "sqlite",
+    "fts5",
+    "search",
+    "claude-code",
+    "codex",
+    "cursor",
+    "memory",
+    "zero-dependency",
+    "typescript",
+    "lexkurion"
+  ],
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}
