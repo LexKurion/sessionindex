@@ -4,7 +4,7 @@
   "description": "Local-first AI coding session search & memory engine with SQLite FTS5, automatic secret redaction, Markdown handoffs, and a zero-dependency localhost web UI.",
   "type": "module",
   "license": "MIT",
-  "author": "LexKurion <contact@lexkurion.co>",
+  "author": "LexKurion <contact@lexkurion.com>",
   "homepage": "https://lexkurion.com",
   "repository": {
     "type": "git",
