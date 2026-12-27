@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -205,15 +205,24 @@ export class SessionStore {
 
   ingestDir(dirPath: string, toolOverride?: string): number {
     let count = 0;
+    const seen = new Set<string>();
     const walk = (dir: string) => {
+      const real = realpathSync(dir);
+      if (seen.has(real)) return;
+      seen.add(real);
       for (const entry of readdirSync(dir)) {
         if (entry === "node_modules" || entry === ".git" || entry === "dist") continue;
         const full = join(dir, entry);
-        const st = statSync(full);
-        if (st.isDirectory()) walk(full);
-        else if ([".jsonl", ".json", ".md", ".txt"].includes(extname(full).toLowerCase()) && st.size <= 5_000_000) {
-          this.ingestFile(full, toolOverride);
-          count++;
+        try {
+          const st = statSync(full);
+          if (st.isDirectory()) walk(full);
+          else if ([".jsonl", ".json", ".md", ".txt"].includes(extname(full).toLowerCase()) && st.size <= 5_000_000) {
+            this.ingestFile(full, toolOverride);
+            count++;
+          }
+        } catch {
+          // The error text can quote file content, so only the path is printed.
+          process.stderr.write(`Skipped ${full}: unreadable or invalid\n`);
         }
       }
     };

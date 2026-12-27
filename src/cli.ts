@@ -4,6 +4,8 @@ import { statSync } from "node:fs";
 import { SessionStore } from "./index.ts";
 import { startWebUi } from "./server.ts";
 
+const BOOLEAN_FLAGS = new Set(["json", "help", "h"]);
+
 function parseArgs(args: string[]) {
   const positional: string[] = [];
   const flags = new Map<string, string | true>();
@@ -12,7 +14,7 @@ function parseArgs(args: string[]) {
     if (!a.startsWith("--")) { positional.push(a); continue; }
     const eq = a.indexOf("=");
     if (eq > 2) flags.set(a.slice(2, eq), a.slice(eq + 1));
-    else if (args[i + 1] && !args[i + 1]!.startsWith("--")) flags.set(a.slice(2), args[++i]!);
+    else if (!BOOLEAN_FLAGS.has(a.slice(2)) && args[i + 1] && !args[i + 1]!.startsWith("--")) flags.set(a.slice(2), args[++i]!);
     else flags.set(a.slice(2), true);
   }
   return { positional, flags };

@@ -1,4 +1,4 @@
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { SessionStore } from "./index.ts";
 
 const UI_HTML = `<!doctype html>
@@ -61,7 +61,14 @@ loadRecent();
 export function startWebUi(store: SessionStore, options: { port?: number; host?: string } = {}): Promise<{ server: Server; url: string }> {
   const host = options.host ?? "127.0.0.1";
   const port = options.port ?? 4318;
-  const server = createServer((req, res) => {
+  const handle = (req: IncomingMessage, res: ServerResponse) => {
+    // Only answer to local names, so a rebound DNS name cannot read sessions.
+    const hostName = (req.headers.host ?? "").replace(/:\d+$/, "");
+    if (![host, "127.0.0.1", "localhost", "[::1]"].includes(hostName)) {
+      res.writeHead(403);
+      res.end("Forbidden");
+      return;
+    }
     const u = new URL(req.url ?? "/", `http://${host}:${port}`);
     const sendJson = (code: number, data: unknown) => {
       res.writeHead(code, { "content-type": "application/json; charset=utf-8" });
@@ -91,14 +98,24 @@ export function startWebUi(store: SessionStore, options: { port?: number; host?:
     if (u.pathname.startsWith("/api/handoff/")) {
       const id = decodeURIComponent(u.pathname.slice("/api/handoff/".length));
       try {
+        const markdown = store.exportHandoff(id);
         res.writeHead(200, { "content-type": "text/markdown; charset=utf-8" });
-        res.end(store.exportHandoff(id));
+        res.end(markdown);
       } catch {
         sendJson(404, { error: "Not found" });
       }
       return;
     }
     sendJson(404, { error: "Not found" });
+  };
+
+  const server = createServer((req, res) => {
+    try {
+      handle(req, res);
+    } catch {
+      res.writeHead(400);
+      res.end("Bad request");
+    }
   });
 
   return new Promise((resolvePromise, reject) => {
