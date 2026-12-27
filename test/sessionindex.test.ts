@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { get } from "node:http";
+import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionStore, redactSecrets } from "../src/index.ts";
@@ -82,4 +84,83 @@ test("serves localhost-only web UI and JSON search API", async () => {
     await new Promise<void>(r => server.close(() => r()));
     store.close();
   }
+});
+
+const A = "A".repeat(40);
+
+test("--json before the query still searches", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sessionindex-"));
+  writeFileSync(join(dir, "m.jsonl"), JSON.stringify({ role: "user", content: "migration lock" }));
+  const bin = new URL("../bin/sessionindex.ts", import.meta.url).pathname;
+  const run = (args: string[]) => spawnSync(process.execPath, [bin, ...args, "--db", join(dir, "db.sqlite")], { encoding: "utf8" });
+  run(["ingest", join(dir, "m.jsonl")]);
+  assert.equal(JSON.parse(run(["search", "--json", "migration"]).stdout).length, 1);
+});
+
+test("redacts common credential forms", () => {
+  const cases: Array<[string, string]> = [
+    [`github_pat_${A}`, "github_pat_"],
+    ["DATABASE_URL=postgres://admin:FakePass123@db:5432/x", "FakePass123"],
+    ["PASSWORD=FakeHunter2xx", "FakeHunter2xx"],
+    ["export AWS_SECRET_ACCESS_KEY=wJalrFAKEFAKEFAKEFAKE", "wJalrFAKE"],
+    ['{"password":"correct horse battery"}', "horse"],
+    [`ASIA${"B".repeat(16)}`, "ASIA"],
+    [`eyJ${A}.${A}.${A}`, A],
+    ["-----BEGIN PRIVATE KEY-----\nMIIFAKEBODY000000000", "MIIFAKEBODY"],
+  ];
+  for (const [input, secret] of cases) assert.equal(redactSecrets(input).includes(secret), false, input);
+});
+
+test("ordinary text, code, and placeholders are left alone", () => {
+  for (const text of [
+    "token count = 1200",
+    "API_KEY=${API_KEY}",
+    'PASSWORD="$DB_PASSWORD"',
+    "const token = getToken(request);",
+    "const API_KEY=process.env.API_KEY",
+    "password: string;",
+    '"max_tokens": 100000',
+    "Look for the -----BEGIN PRIVATE KEY----- header in the logs.",
+    "see https://example.com:8080/path for details",
+  ]) assert.equal(redactSecrets(text), text);
+});
+
+test("redaction stays fast on large input", () => {
+  for (const text of ["\n".repeat(200_000), "a.".repeat(100_000)]) {
+    const start = performance.now();
+    redactSecrets(text);
+    assert.ok(performance.now() - start < 1500);
+  }
+});
+
+test("web UI rejects foreign Host headers and survives bad requests", async () => {
+  const store = new SessionStore(":memory:");
+  const { server, url } = await startWebUi(store, { port: 0 });
+  const status = (path: string, host?: string) => new Promise<number>((resolve, reject) => {
+    get(url + path, host ? { headers: { host } } : {}, res => { res.resume(); resolve(res.statusCode!); }).on("error", reject);
+  });
+  try {
+    assert.equal(await status("/api/sessions", "evil.example:4318"), 403);
+    assert.equal(await status("/api/sessions", "localhost:4318"), 200);
+    assert.equal(await status("/api/sessions/%"), 400);
+    assert.equal(await status("/api/handoff/%"), 400);
+    assert.equal(await status("/api/handoff/missing"), 404);
+    assert.equal(await status("/api/sessions"), 200);
+  } finally {
+    server.close();
+    store.close();
+  }
+});
+
+test("one bad file does not stop a directory ingest", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sessionindex-"));
+  writeFileSync(join(dir, "a.jsonl"), JSON.stringify({ role: "user", content: "first" }));
+  writeFileSync(join(dir, "b.json"), "{ not json");
+  writeFileSync(join(dir, "c.jsonl"), JSON.stringify({ role: "user", content: "later" }));
+  symlinkSync(join(dir, "gone"), join(dir, "d.txt"));
+  symlinkSync(dir, join(dir, "loop1"));
+  symlinkSync(dir, join(dir, "loop2"));
+  const store = new SessionStore(":memory:");
+  assert.equal(store.ingestDir(dir), 2);
+  store.close();
 });
